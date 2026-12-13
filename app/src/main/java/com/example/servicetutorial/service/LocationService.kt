@@ -1,17 +1,19 @@
 package com.example.servicetutorial.service
 
 import android.Manifest
-import android.Manifest.permission.POST_NOTIFICATIONS
+import android.app.Notification
+import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
 import com.example.servicetutorial.CHANNEL_ID
 import com.example.servicetutorial.R
+import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationAvailability
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
@@ -21,8 +23,12 @@ import com.google.android.gms.location.Priority
 
 class LocationService : Service() {
 
-    val locationRequest by lazy {
-        LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1000).setIntervalMillis(1000).build()
+    private lateinit var fusedLocationProviderClient: FusedLocationProviderClient
+
+    private val locationRequest by lazy {
+        LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1000)
+            .setIntervalMillis(1000)
+            .build()
     }
 
     private val locationCallback by lazy {
@@ -31,33 +37,63 @@ class LocationService : Service() {
                 super.onLocationAvailability(p0)
             }
 
-            override fun onLocationResult(location: LocationResult) {
-                val lat = location.lastLocation?.latitude.toString()
-                val lng = location.lastLocation?.longitude.toString()
-                startServiceOfForeground(lat, lng)
+            override fun onLocationResult(locationResult: LocationResult) {
+                val lastLocation = locationResult.lastLocation
+                val lat = lastLocation?.latitude?.toString() ?: "N/A"
+                val lng = lastLocation?.longitude?.toString() ?: "N/A"
+                updateNotification(lat, lng)
             }
         }
     }
 
     override fun onCreate() {
         super.onCreate()
+        fusedLocationProviderClient = LocationServices.getFusedLocationProviderClient(this)
     }
 
     override fun onBind(intent: Intent?): IBinder? {
-        TODO("Not yet implemented")
+        return null
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startForegroundServiceWithNotification()
         locationUpdate()
         return START_STICKY
     }
 
     override fun onDestroy() {
         super.onDestroy()
+        if (::fusedLocationProviderClient.isInitialized) {
+            fusedLocationProviderClient.removeLocationUpdates(locationCallback)
+        }
+    }
+
+    private fun startForegroundServiceWithNotification() {
+        val notification = createNotification("Location update", "Fetching current location...")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+        } else {
+            startForeground(1, notification)
+        }
+    }
+
+    private fun updateNotification(lat: String, lng: String) {
+        val notification = createNotification("Location update", "Lat: $lat, Lng: $lng")
+        val notificationManager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        notificationManager.notify(1, notification)
+    }
+
+    private fun createNotification(title: String, content: String): Notification {
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle(title)
+            .setContentText(content)
+            .setOngoing(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .build()
     }
 
     private fun locationUpdate() {
-        val fusedLocationProviderClient = LocationServices.getFusedLocationProviderClient(this)
         if (ActivityCompat.checkSelfPermission(
                 this,
                 Manifest.permission.ACCESS_FINE_LOCATION
@@ -71,22 +107,5 @@ class LocationService : Service() {
         fusedLocationProviderClient.requestLocationUpdates(
             locationRequest, locationCallback, null
         )
-    }
-
-    private fun startServiceOfForeground(lat: String, lng: String) {
-        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle("Location update")
-            .setContentText("$lat - $lng")
-            .build()
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(this, POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
-                startForeground(1, notification)
-            }
-            else {
-                startForeground(1, notification)
-            }
-        }
     }
 }
